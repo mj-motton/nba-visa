@@ -19,13 +19,12 @@ const dataDir = path.join(process.cwd(), "data");
 const databasePath = path.join(dataDir, "nba-memory-quiz.db");
 const schemaPath = path.join(process.cwd(), "scripts", "schema.sql");
 
-mkdirSync(dataDir, { recursive: true });
-
 let sqliteDatabase: DatabaseSync | null = null;
 let postgresDatabase: Sql | null = null;
 
 function getSqliteDb() {
   if (!sqliteDatabase) {
+    mkdirSync(dataDir, { recursive: true });
     sqliteDatabase = new DatabaseSync(databasePath);
     sqliteDatabase.exec("PRAGMA foreign_keys = ON;");
     sqliteDatabase.exec("PRAGMA journal_mode = WAL;");
