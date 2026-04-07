@@ -128,6 +128,7 @@ export async function getOrderedTeams() {
 export async function searchPlayersForTeam(teamSlug: string, query: string) {
   initializeDatabase();
   const normalized = normalizeSearchTerm(query);
+  const rawContains = `%${query.trim().toLowerCase()}%`;
 
   if (!normalized) {
     return [];
@@ -148,11 +149,15 @@ export async function searchPlayersForTeam(teamSlug: string, query: string) {
       FROM franchise_player_stats
       JOIN players ON players.id = franchise_player_stats.player_id
       JOIN teams ON teams.id = franchise_player_stats.team_id
-      WHERE teams.slug = ? AND players.normalized_name LIKE ?
+      WHERE teams.slug = ?
+        AND (
+          players.normalized_name LIKE ?
+          OR LOWER(players.name) LIKE ?
+        )
       ORDER BY franchise_player_stats.games DESC, franchise_player_stats.points DESC
       LIMIT 8
     `,
-    [teamSlug, normalized]
+    [teamSlug, normalized, rawContains]
   );
 
   return rows.map(mapSuggestion);
