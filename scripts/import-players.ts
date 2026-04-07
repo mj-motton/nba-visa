@@ -6,6 +6,10 @@ import { execute, initializeDatabase, queryOne } from "../src/lib/db";
 import { FRANCHISE_LEGENDS } from "../src/data/franchise-legends";
 import { TEAMS } from "../src/data/teams";
 import { normalizePlayerName } from "../src/lib/import/normalize-player-name";
+import {
+  toPlayerTotalsRows,
+  type PlayerTotalsRow
+} from "../src/lib/import/player-totals";
 
 const CURRENT_TO_HISTORICAL_CODES: Record<string, string[]> = {
   ATL: ["ATL", "MLH", "STL", "TRI"],
@@ -40,18 +44,6 @@ const CURRENT_TO_HISTORICAL_CODES: Record<string, string[]> = {
   UTA: ["NOJ", "UTA"]
 };
 
-type PlayerTotalsRow = {
-  season: number;
-  player: string;
-  playerId: string;
-  team: string;
-  pos: string;
-  games: number;
-  points: number;
-  rebounds: number;
-  assists: number;
-};
-
 type AggregatedStat = {
   name: string;
   normalizedName: string;
@@ -66,37 +58,6 @@ type AggregatedStat = {
   assists: number;
 };
 
-function parseCsvLine(line: string) {
-  const values: string[] = [];
-  let current = "";
-  let inQuotes = false;
-
-  for (let index = 0; index < line.length; index += 1) {
-    const char = line[index];
-
-    if (char === "\"") {
-      if (inQuotes && line[index + 1] === "\"") {
-        current += "\"";
-        index += 1;
-      } else {
-        inQuotes = !inQuotes;
-      }
-      continue;
-    }
-
-    if (char === "," && !inQuotes) {
-      values.push(current);
-      current = "";
-      continue;
-    }
-
-    current += char;
-  }
-
-  values.push(current);
-  return values;
-}
-
 async function fetchCsv(url: string) {
   const response = await fetch(url, {
     headers: {
@@ -109,27 +70,6 @@ async function fetchCsv(url: string) {
   }
 
   return response.text();
-}
-
-function toPlayerTotalsRows(csv: string) {
-  return csv
-    .split("\n")
-    .slice(1)
-    .filter(Boolean)
-    .map(parseCsvLine)
-    .filter((columns) => columns.length >= 33)
-    .map<PlayerTotalsRow>((columns) => ({
-      season: Number.parseInt(columns[0] ?? "0", 10),
-      player: columns[2] ?? "",
-      playerId: columns[3] ?? "",
-      team: columns[5] ?? "",
-      pos: columns[6] ?? "",
-      games: Number.parseInt(columns[7] ?? "0", 10),
-      rebounds: Number.parseInt(columns[25] ?? "0", 10),
-      assists: Number.parseInt(columns[26] ?? "0", 10),
-      points: Number.parseInt(columns[31] ?? "0", 10)
-    }))
-    .filter((row) => row.player && row.playerId && row.team && !row.team.endsWith("TM"));
 }
 
 function aggregateByTeam(rows: PlayerTotalsRow[], historicalCodes: string[]) {
