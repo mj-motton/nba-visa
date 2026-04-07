@@ -1,0 +1,89 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Team {
+  id             String                @id @default(cuid())
+  slug           String                @unique
+  city           String
+  name           String
+  conference     String
+  abbreviation   String                @unique
+  displayOrder   Int                   @unique
+  primaryColor   String
+  secondaryColor String
+  franchiseCode  String                @unique
+  players        FranchisePlayerStat[]
+  legends        FranchiseLegend[]
+  answers        QuizAnswer[]
+}
+
+model Player {
+  id             String                @id @default(cuid())
+  name           String
+  normalizedName String                @unique
+  sourceSlug     String?
+  positions      String?
+  fromYear       Int?
+  toYear         Int?
+  teams          FranchisePlayerStat[]
+  legends        FranchiseLegend[]
+  answers        QuizAnswer[]
+}
+
+model FranchisePlayerStat {
+  id          String  @id @default(cuid())
+  teamId      String
+  playerId    String
+  fromYear    Int?
+  toYear      Int?
+  years       Int?
+  games       Int?
+  points      Int?
+  rebounds    Int?
+  assists     Int?
+  pointsPerGame   Float?
+  reboundsPerGame Float?
+  assistsPerGame  Float?
+  team        Team    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  player      Player  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, playerId])
+  @@index([teamId, playerId])
+}
+
+model FranchiseLegend {
+  id        String @id @default(cuid())
+  teamId     String @unique
+  playerId   String
+  rationale  String
+  team       Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  player     Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+}
+
+model QuizSubmission {
+  id          String       @id @default(cuid())
+  age         Int
+  ageBand     String
+  createdAt   DateTime     @default(now())
+  completedAt DateTime?
+  answers     QuizAnswer[]
+}
+
+model QuizAnswer {
+  id           String         @id @default(cuid())
+  submissionId String
+  teamId       String
+  playerId     String
+  teamOrder    Int
+  submission   QuizSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  team         Team           @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  player       Player         @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([submissionId, teamId])
+  @@index([teamId, submissionId])
+}

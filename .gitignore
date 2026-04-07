@@ -1,0 +1,9 @@
+node_modules
+.next
+data
+dist
+coverage
+.superpowers
+playwright-report
+.env
+tsconfig.tsbuildinfo
