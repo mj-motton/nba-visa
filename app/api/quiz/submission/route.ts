@@ -9,7 +9,7 @@ const bodySchema = z.object({
 
 export async function POST(request: Request) {
   const payload = bodySchema.parse(await request.json());
-  const submissionId = createSubmission(payload.age);
+  const submissionId = await createSubmission(payload.age);
 
   return NextResponse.json({ submissionId });
 }

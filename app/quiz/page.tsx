@@ -1,8 +1,10 @@
 import { QuizApp } from "@/src/features/quiz/quiz-app";
 import { getOrderedTeams } from "@/src/lib/quiz-data";
 
-export default function QuizPage() {
-  const teams = getOrderedTeams();
+export const dynamic = "force-dynamic";
+
+export default async function QuizPage() {
+  const teams = await getOrderedTeams();
 
   return (
     <main className="page-shell">

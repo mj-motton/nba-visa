@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { TeamBadge } from "@/src/features/teams/team-badge";
 import { getSubmissionResults } from "@/src/lib/quiz-data";
 
+export const dynamic = "force-dynamic";
+
 type PageProps = {
   params: Promise<{
     submissionId: string;
@@ -12,7 +14,7 @@ type PageProps = {
 
 export default async function SubmissionResultsPage({ params }: PageProps) {
   const { submissionId } = await params;
-  const result = getSubmissionResults(submissionId);
+  const result = await getSubmissionResults(submissionId);
 
   if (!result) {
     notFound();

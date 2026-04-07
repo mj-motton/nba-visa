@@ -3,6 +3,8 @@ import Link from "next/link";
 import { AGE_BANDS } from "@/src/lib/age-bands";
 import { getOrderedTeams, getPublicResults } from "@/src/lib/quiz-data";
 
+export const dynamic = "force-dynamic";
+
 type PageProps = {
   searchParams?: Promise<{
     team?: string;
@@ -14,8 +16,8 @@ export default async function ResultsPage({ searchParams }: PageProps) {
   const params = (await searchParams) ?? {};
   const selectedTeam = params.team ?? "all";
   const selectedAgeBand = params.ageBand ?? "all";
-  const teams = getOrderedTeams();
-  const results = getPublicResults({
+  const teams = await getOrderedTeams();
+  const results = await getPublicResults({
     teamSlug: selectedTeam,
     ageBand: selectedAgeBand as typeof AGE_BANDS[number]["key"] | "all"
   });

@@ -1,32 +1,20 @@
+import "./load-env";
+
 import crypto from "node:crypto";
 
-import { getDb, initializeDatabase } from "../src/lib/db";
+import { execute, initializeDatabase, queryOne } from "../src/lib/db";
 import { TEAM_ORDER, TEAMS } from "../src/data/teams";
 
-function main() {
+async function main() {
   initializeDatabase();
-  const db = getDb();
-
-  const statement = db.prepare(`
-    INSERT INTO teams (
-      id, slug, city, name, conference, abbreviation, display_order,
-      primary_color, secondary_color, franchise_code
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(slug) DO UPDATE SET
-      city = excluded.city,
-      name = excluded.name,
-      conference = excluded.conference,
-      abbreviation = excluded.abbreviation,
-      display_order = excluded.display_order,
-      primary_color = excluded.primary_color,
-      secondary_color = excluded.secondary_color,
-      franchise_code = excluded.franchise_code
-  `);
 
   for (const team of TEAMS) {
-    statement.run(
-      crypto.randomUUID(),
-      team.slug,
+    const existing = await queryOne<{ id: string }>(
+      "SELECT id FROM teams WHERE slug = ?",
+      [team.slug]
+    );
+
+    const params = [
       team.city,
       team.name,
       team.conference,
@@ -35,6 +23,29 @@ function main() {
       team.primaryColor,
       team.secondaryColor,
       team.abbreviation
+    ];
+
+    if (existing) {
+      await execute(
+        `
+          UPDATE teams
+          SET city = ?, name = ?, conference = ?, abbreviation = ?, display_order = ?,
+              primary_color = ?, secondary_color = ?, franchise_code = ?
+          WHERE slug = ?
+        `,
+        [...params, team.slug]
+      );
+      continue;
+    }
+
+    await execute(
+      `
+        INSERT INTO teams (
+          id, slug, city, name, conference, abbreviation, display_order,
+          primary_color, secondary_color, franchise_code
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `,
+      [crypto.randomUUID(), team.slug, ...params]
     );
   }
 

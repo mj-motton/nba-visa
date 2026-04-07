@@ -18,7 +18,7 @@ export async function POST(request: Request, context: Context) {
   const { submissionId } = await context.params;
   const payload = bodySchema.parse(await request.json());
 
-  const result = saveAnswer({
+  const result = await saveAnswer({
     submissionId,
     teamSlug: payload.teamSlug,
     playerId: payload.playerId

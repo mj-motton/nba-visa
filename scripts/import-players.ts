@@ -1,6 +1,8 @@
+import "./load-env";
+
 import crypto from "node:crypto";
 
-import { getDb, initializeDatabase } from "../src/lib/db";
+import { execute, initializeDatabase, queryOne } from "../src/lib/db";
 import { FRANCHISE_LEGENDS } from "../src/data/franchise-legends";
 import { TEAMS } from "../src/data/teams";
 import { normalizePlayerName } from "../src/lib/import/normalize-player-name";
@@ -176,7 +178,6 @@ function aggregateByTeam(rows: PlayerTotalsRow[], historicalCodes: string[]) {
 
 async function main() {
   initializeDatabase();
-  const db = getDb();
 
   const playerTotalsCsv = await fetchCsv(
     "https://raw.githubusercontent.com/sumitrodatta/bball-reference-datasets/master/Data/Player%20Totals.csv"
@@ -184,45 +185,11 @@ async function main() {
 
   const rows = toPlayerTotalsRows(playerTotalsCsv);
 
-  const teamLookup = db.prepare("SELECT id FROM teams WHERE slug = ?");
-  const upsertPlayer = db.prepare(`
-    INSERT INTO players (id, name, normalized_name, source_slug, positions, from_year, to_year)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(normalized_name) DO UPDATE SET
-      name = excluded.name,
-      source_slug = excluded.source_slug,
-      positions = excluded.positions,
-      from_year = MIN(players.from_year, excluded.from_year),
-      to_year = MAX(players.to_year, excluded.to_year)
-  `);
-  const getPlayerId = db.prepare("SELECT id FROM players WHERE normalized_name = ?");
-  const upsertStats = db.prepare(`
-    INSERT INTO franchise_player_stats (
-      id, team_id, player_id, from_year, to_year, years, games, points,
-      rebounds, assists, points_per_game, rebounds_per_game, assists_per_game
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(team_id, player_id) DO UPDATE SET
-      from_year = excluded.from_year,
-      to_year = excluded.to_year,
-      years = excluded.years,
-      games = excluded.games,
-      points = excluded.points,
-      rebounds = excluded.rebounds,
-      assists = excluded.assists,
-      points_per_game = excluded.points_per_game,
-      rebounds_per_game = excluded.rebounds_per_game,
-      assists_per_game = excluded.assists_per_game
-  `);
-  const upsertLegend = db.prepare(`
-    INSERT INTO franchise_legends (id, team_id, player_id, rationale)
-    VALUES (?, ?, ?, ?)
-    ON CONFLICT(team_id) DO UPDATE SET
-      player_id = excluded.player_id,
-      rationale = excluded.rationale
-  `);
-
   for (const team of TEAMS) {
-    const teamRecord = teamLookup.get(team.slug) as { id: string } | undefined;
+    const teamRecord = await queryOne<{ id: string }>(
+      "SELECT id FROM teams WHERE slug = ?",
+      [team.slug]
+    );
 
     if (!teamRecord) {
       throw new Error(`Team ${team.slug} must be seeded before import.`);
@@ -234,23 +201,65 @@ async function main() {
     const franchiseRows = aggregateByTeam(rows, historicalCodes);
 
     for (const row of franchiseRows) {
-      upsertPlayer.run(
-        crypto.randomUUID(),
-        row.name,
-        row.normalizedName,
-        row.sourceSlug,
-        [...row.positions].sort().join("/"),
-        row.fromYear,
-        row.toYear
+      const positions = [...row.positions].sort().join("/");
+      const existingPlayer = await queryOne<{
+        id: string;
+        from_year: number | null;
+        to_year: number | null;
+      }>(
+        "SELECT id, from_year, to_year FROM players WHERE normalized_name = ?",
+        [row.normalizedName]
       );
 
-      const player = getPlayerId.get(row.normalizedName) as { id: string };
-      const games = row.games || 0;
+      if (existingPlayer) {
+        await execute(
+          `
+            UPDATE players
+            SET name = ?, source_slug = ?, positions = ?, from_year = ?, to_year = ?
+            WHERE id = ?
+          `,
+          [
+            row.name,
+            row.sourceSlug,
+            positions,
+            existingPlayer.from_year == null
+              ? row.fromYear
+              : Math.min(existingPlayer.from_year, row.fromYear),
+            existingPlayer.to_year == null
+              ? row.toYear
+              : Math.max(existingPlayer.to_year, row.toYear),
+            existingPlayer.id
+          ]
+        );
+      } else {
+        await execute(
+          `
+            INSERT INTO players (id, name, normalized_name, source_slug, positions, from_year, to_year)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+          `,
+          [
+            crypto.randomUUID(),
+            row.name,
+            row.normalizedName,
+            row.sourceSlug,
+            positions,
+            row.fromYear,
+            row.toYear
+          ]
+        );
+      }
 
-      upsertStats.run(
-        crypto.randomUUID(),
-        teamRecord.id,
-        player.id,
+      const player = await queryOne<{ id: string }>(
+        "SELECT id FROM players WHERE normalized_name = ?",
+        [row.normalizedName]
+      );
+
+      if (!player) {
+        throw new Error(`Player ${row.name} was not created correctly.`);
+      }
+
+      const games = row.games || 0;
+      const statsParams = [
         row.fromYear,
         row.toYear,
         row.seasons.size,
@@ -261,23 +270,67 @@ async function main() {
         games > 0 ? row.points / games : 0,
         games > 0 ? row.rebounds / games : 0,
         games > 0 ? row.assists / games : 0
+      ];
+      const existingStats = await queryOne<{ id: string }>(
+        "SELECT id FROM franchise_player_stats WHERE team_id = ? AND player_id = ?",
+        [teamRecord.id, player.id]
       );
+
+      if (existingStats) {
+        await execute(
+          `
+            UPDATE franchise_player_stats
+            SET from_year = ?, to_year = ?, years = ?, games = ?, points = ?, rebounds = ?,
+                assists = ?, points_per_game = ?, rebounds_per_game = ?, assists_per_game = ?
+            WHERE id = ?
+          `,
+          [...statsParams, existingStats.id]
+        );
+      } else {
+        await execute(
+          `
+            INSERT INTO franchise_player_stats (
+              id, team_id, player_id, from_year, to_year, years, games, points,
+              rebounds, assists, points_per_game, rebounds_per_game, assists_per_game
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `,
+          [crypto.randomUUID(), teamRecord.id, player.id, ...statsParams]
+        );
+      }
     }
 
     const legendConfig = FRANCHISE_LEGENDS[team.slug];
 
     if (legendConfig) {
-      const legend = getPlayerId.get(
-        normalizePlayerName(legendConfig.playerName)
-      ) as { id: string } | undefined;
+      const legend = await queryOne<{ id: string }>(
+        "SELECT id FROM players WHERE normalized_name = ?",
+        [normalizePlayerName(legendConfig.playerName)]
+      );
 
       if (legend) {
-        upsertLegend.run(
-          crypto.randomUUID(),
-          teamRecord.id,
-          legend.id,
-          legendConfig.rationale
+        const existingLegend = await queryOne<{ id: string }>(
+          "SELECT id FROM franchise_legends WHERE team_id = ?",
+          [teamRecord.id]
         );
+
+        if (existingLegend) {
+          await execute(
+            `
+              UPDATE franchise_legends
+              SET player_id = ?, rationale = ?
+              WHERE id = ?
+            `,
+            [legend.id, legendConfig.rationale, existingLegend.id]
+          );
+        } else {
+          await execute(
+            `
+              INSERT INTO franchise_legends (id, team_id, player_id, rationale)
+              VALUES (?, ?, ?, ?)
+            `,
+            [crypto.randomUUID(), teamRecord.id, legend.id, legendConfig.rationale]
+          );
+        }
       }
     }
 

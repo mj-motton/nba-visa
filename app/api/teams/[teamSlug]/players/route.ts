@@ -13,7 +13,7 @@ export async function GET(request: Request, context: Context) {
   const { searchParams } = new URL(request.url);
   const query = searchParams.get("q") ?? "";
 
-  const players = searchPlayersForTeam(teamSlug, query);
+  const players = await searchPlayersForTeam(teamSlug, query);
 
   return NextResponse.json({ players });
 }
